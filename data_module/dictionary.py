@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .path import DICTIONARY_PATH
+    from .paths import DICTIONARY_PATH
 else:
-    from path import DICTIONARY_PATH
+    from paths import DICTIONARY_PATH
 
 # ============================================
 # 5. СЛОВАРЬ МЕТАДАННЫХ
