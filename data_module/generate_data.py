@@ -9,35 +9,43 @@ from datetime import datetime, timedelta
 from data_loader import load_file_to_db
 from profiler import profile_data, format_profile_report
 from validator import validate_data
-from dictionary import DEFAULT_DICTIONARY, save_dictionary, load_dictionary, dictionary_to_prompt
+from dictionary import (
+    DEFAULT_DICTIONARY,
+    save_dictionary,
+    load_dictionary,
+    dictionary_to_prompt,
+)
 
-from path import DB_PATH, ETALON_PATH
+from data_module.paths import DB_PATH, ETALON_PATH
 
 # ============================================
 # 1. ГЕНЕРАЦИЯ СИНТЕТИЧЕСКИХ ДАННЫХ
 # ============================================
 
+
 def generate_synthetic_data(n_rows: int = 500) -> pd.DataFrame:
     """Генерирует синтетический банковский датасет."""
     random.seed(42)  # воспроизводимость
-    
+
     data = []
     start_date = datetime(2025, 1, 1)
-    
+
     for i in range(n_rows):
         date = start_date + timedelta(days=random.randint(0, 364))
-        data.append({
-            "id": i + 1,
-            "date": date.strftime("%Y-%m-%d"),
-            "period": f"Q{(date.month - 1) // 3 + 1}",
-            "position_type": random.choice(["Кредит", "Депозит", "Ипотека"]),
-            "currency": random.choice(["RUB", "USD", "EUR"]),
-            "term_months": random.randint(6, 360),
-            "amount": round(random.uniform(10000, 5000000), 2),
-            "rate": round(random.uniform(5, 25), 2),
-            "balance": round(random.uniform(5000, 3000000), 2),
-        })
-    
+        data.append(
+            {
+                "id": i + 1,
+                "date": date.strftime("%Y-%m-%d"),
+                "period": f"Q{(date.month - 1) // 3 + 1}",
+                "position_type": random.choice(["Кредит", "Депозит", "Ипотека"]),
+                "currency": random.choice(["RUB", "USD", "EUR"]),
+                "term_months": random.randint(6, 360),
+                "amount": round(random.uniform(10000, 5000000), 2),
+                "rate": round(random.uniform(5, 25), 2),
+                "balance": round(random.uniform(5000, 3000000), 2),
+            }
+        )
+
     return pd.DataFrame(data)
 
 
@@ -48,6 +56,7 @@ def init_database(df: pd.DataFrame, db_path: str = DB_PATH):
     conn.commit()
     conn.close()
     print(f"✅ База данных создана: {db_path} ({len(df)} строк)")
+
 
 # ============================================
 # 6. ЭТАЛОННЫЕ SQL
@@ -172,23 +181,24 @@ def load_etalon_sql(path: str = ETALON_PATH) -> dict:
 # 7. ГЛАВНАЯ ФУНКЦИЯ ИНИЦИАЛИЗАЦИИ
 # ============================================
 
+
 def initialize_all():
     """Инициализирует все компоненты модуля данных."""
     print("🚀 Инициализация модуля данных...")
-    
+
     # 1. Генерация данных
     print("\n1️⃣ Генерация синтетических данных...")
     df = generate_synthetic_data(500)
-    
+
     # 2. Создание БД
     print("\n2️⃣ Создание базы данных...")
     init_database(df)
-    
+
     # 3. Профилирование
     print("\n3️⃣ Профилирование данных...")
     profile = profile_data()
     print(format_profile_report(profile))
-    
+
     # 4. Валидация
     print("\n4️⃣ Входной контроль...")
     validation = validate_data()
@@ -202,18 +212,18 @@ def initialize_all():
         print("⚠️ Предупреждения:")
         for warning in validation["warnings"]:
             print(f"   {warning}")
-    
+
     # 5. Словарь
     print("\n5️⃣ Сохранение словаря метаданных...")
     save_dictionary()
     dict_data = load_dictionary()
     print("\n📖 Словарь для промпта LLM:")
     print(dictionary_to_prompt(dict_data))
-    
+
     # 6. Эталонные SQL
     print("\n6️⃣ Сохранение эталонных SQL...")
     save_etalon_sql()
-    
+
     print("\n✅ Модуль данных готов!")
 
 
