@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from path import DICTIONARY_PATH
+from data_module.paths import DICTIONARY_PATH
 
 # ============================================
 # 5. СЛОВАРЬ МЕТАДАННЫХ
@@ -73,7 +73,7 @@ def load_dictionary(dict_path: str = DICTIONARY_PATH) -> dict:
     """Загружает словарь метаданных."""
     if not Path(dict_path).exists():
         save_dictionary(dict_path)
-    
+
     with open(dict_path, "r", encoding="utf-8") as f:
         return json.load(f)
 
@@ -81,12 +81,16 @@ def load_dictionary(dict_path: str = DICTIONARY_PATH) -> dict:
 def dictionary_to_prompt(dict_data: dict) -> str:
     """Конвертирует словарь в текст для промпта LLM."""
     lines = [f"Таблица: {dict_data['table']} — {dict_data['description']}", ""]
-    
+
     for col, info in dict_data["columns"].items():
         desc = info["description"]
         unit = f" ({info['unit']})" if info["unit"] else ""
         formula = f". Формула: {info['formula']}" if info["formula"] else ""
-        values = f". Возможные значения: {', '.join(info['values'])}" if "values" in info else ""
+        values = (
+            f". Возможные значения: {', '.join(info['values'])}"
+            if "values" in info
+            else ""
+        )
         lines.append(f"  • {col}: {desc}{unit}{formula}{values}")
-    
+
     return "\n".join(lines)
