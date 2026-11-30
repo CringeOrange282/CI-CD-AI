@@ -1,0 +1,61 @@
+{
+  "table": "loans",
+  "description": "Кредитный портфель банка",
+  "columns": {
+    "id": {
+      "description": "Уникальный идентификатор записи",
+      "unit": null,
+      "formula": null
+    },
+    "date": {
+      "description": "Дата операции",
+      "unit": "YYYY-MM-DD",
+      "formula": null
+    },
+    "period": {
+      "description": "Квартал (Q1-Q4)",
+      "unit": null,
+      "formula": "Вычисляется из date"
+    },
+    "position_type": {
+      "description": "Тип позиции",
+      "unit": null,
+      "formula": null,
+      "values": [
+        "Кредит",
+        "Депозит",
+        "Ипотека"
+      ]
+    },
+    "currency": {
+      "description": "Валюта позиции",
+      "unit": null,
+      "formula": null,
+      "values": [
+        "RUB",
+        "USD",
+        "EUR"
+      ]
+    },
+    "term_months": {
+      "description": "Срок в месяцах",
+      "unit": "месяцы",
+      "formula": null
+    },
+    "amount": {
+      "description": "Сумма позиции",
+      "unit": "в валюте currency",
+      "formula": null
+    },
+    "rate": {
+      "description": "Процентная ставка",
+      "unit": "% годовых",
+      "formula": null
+    },
+    "balance": {
+      "description": "Остаток по позиции",
+      "unit": "в валюте currency",
+      "formula": "amount - погашения"
+    }
+  }
+}
