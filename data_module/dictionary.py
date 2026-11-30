@@ -1,7 +1,12 @@
+from __future__ import annotations
+
 import json
 from pathlib import Path
 
-from path import DICTIONARY_PATH
+if __package__:
+    from .path import DICTIONARY_PATH
+else:
+    from path import DICTIONARY_PATH
 
 # ============================================
 # 5. СЛОВАРЬ МЕТАДАННЫХ
@@ -62,14 +67,16 @@ DEFAULT_DICTIONARY = {
 }
 
 
-def save_dictionary(dict_path: str = DICTIONARY_PATH):
+def save_dictionary(dict_path: str | Path = DICTIONARY_PATH):
     """Сохраняет словарь метаданных в JSON."""
     with open(dict_path, "w", encoding="utf-8") as f:
         json.dump(DEFAULT_DICTIONARY, f, ensure_ascii=False, indent=2)
     print(f"✅ Словарь сохранён: {dict_path}")
 
 
-def load_dictionary(dict_path: str = DICTIONARY_PATH) -> dict:
+def load_dictionary(
+    dict_path: str | Path = DICTIONARY_PATH, *, create_if_missing: bool = True
+) -> dict:
     """Загружает словарь метаданных."""
     if not Path(dict_path).exists():
         save_dictionary(dict_path)
