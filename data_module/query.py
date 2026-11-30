@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
-from .path import DB_PATH
+from .paths import DB_PATH
 from .sql_validator import ALLOWED_TABLES
 
 
-DEFAULT_DB = Path(__file__).resolve().with_name(DB_PATH)
+DEFAULT_DB = Path(DB_PATH)
 MAX_ROWS = 100
 QUERY_TIMEOUT_SECONDS = 1.0
 READ_FUNCTIONS = {

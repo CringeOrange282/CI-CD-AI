@@ -78,7 +78,7 @@ def load_dictionary(
     dict_path: str | Path = DICTIONARY_PATH, *, create_if_missing: bool = True
 ) -> dict:
     """Загружает словарь метаданных."""
-    if not Path(dict_path).exists():
+    if create_if_missing and not Path(dict_path).exists():
         save_dictionary(dict_path)
 
     with open(dict_path, "r", encoding="utf-8") as f:

@@ -1,10 +1,12 @@
 from collections.abc import Sequence
+from threading import Lock
 from time import perf_counter
 
 from data_module.query import QueryResult
 
 from .contracts import (
     AgentResult,
+    ConversationTurn,
     FinalAnswer,
     ModelAdapter,
     ModelError,
@@ -27,16 +29,30 @@ class Agent:
             raise ValueError("Имена инструментов должны быть уникальными")
         self._specs = tuple(tool.spec for tool in tools)
         self._max_steps = max_steps
+        self._history: list[ConversationTurn] = []
+        self._run_lock = Lock()
+
+    @property
+    def history(self) -> tuple[ConversationTurn, ...]:
+        return tuple(self._history)
 
     def run(self, question: str) -> AgentResult:
-        history: list[ToolMessage] = []
+        with self._run_lock:
+            result = self._run(question, self.history)
+            self._history.append(ConversationTurn(question, result))
+            return result
+
+    def _run(self, question: str, conversation: tuple[ConversationTurn, ...]) -> AgentResult:
+        tool_history: list[ToolMessage] = []
         trace: list[ToolTrace] = []
         table = None
         last_error = None
 
         for _ in range(self._max_steps):
             try:
-                action = self._model.respond(question, tuple(history), self._specs)
+                action = self._model.respond(
+                    question, tuple(tool_history), self._specs, conversation=conversation
+                )
             except ModelError as error:
                 return self._failure(ToolError("model_error", str(error)), trace)
             except Exception:
@@ -54,7 +70,7 @@ class Agent:
             duration_ms = (perf_counter() - started) * 1000
             last_error = output if isinstance(output, ToolError) else None
             trace.append(ToolTrace(action, duration_ms, last_error))
-            history.append(ToolMessage(action, output))
+            tool_history.append(ToolMessage(action, output))
             if isinstance(output, QueryResult):
                 table = output
 

@@ -1,7 +1,10 @@
 import sqlite3
 import pandas as pd
 
-from data_module.paths import DB_PATH
+if __package__:
+    from .paths import DB_PATH
+else:
+    from paths import DB_PATH
 
 # ============================================
 # 3. ПРОФИЛИРОВАНИЕ ДАННЫХ

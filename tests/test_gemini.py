@@ -21,13 +21,18 @@ def api_response(action):
 class GeminiTests(unittest.TestCase):
     def test_adapter_runs_calculation_through_registered_tools(self):
         sql = "SELECT COUNT(*) AS rub_positions FROM loans WHERE currency = 'RUB'"
+        follow_up = "А во всех валютах?"
         responses = [
             api_response({"name": "get_data_dictionary", "arguments": {}}),
             api_response({"name": "query_data", "arguments": {"sql": sql}}),
             api_response({"text": "В наборе 167 рублёвых позиций."}),
+            api_response({"name": "query_data", "arguments": {"sql": "SELECT COUNT(*) FROM loans"}}),
+            api_response({"text": "Всего 500 позиций."}),
         ]
         with patch("agent.gemini.urlopen", side_effect=responses) as request_api:
-            result = Agent(GeminiAdapter("test-key"), build_data_tools()).run(QUESTION)
+            agent = Agent(GeminiAdapter("test-key"), build_data_tools())
+            result = agent.run(QUESTION)
+            follow_up_result = agent.run(follow_up)
 
         self.assertEqual(result.status, "ok")
         self.assertEqual(result.table.rows, [[167]])
@@ -39,11 +44,21 @@ class GeminiTests(unittest.TestCase):
         actions = first_body["generationConfig"]["responseJsonSchema"]["anyOf"]
         tool_names = [action["properties"]["name"]["enum"][0] for action in actions[1:]]
         self.assertEqual(tool_names, ["get_data_dictionary", "query_data"])
-        final_request = request_api.call_args_list[-1].args[0]
+        final_request = request_api.call_args_list[2].args[0]
         context = json.loads(json.loads(final_request.data)["contents"][0]["parts"][0]["text"])
         self.assertEqual(context["question"], QUESTION)
         self.assertEqual(context["history"][0]["output"]["table"], "loans")
         self.assertEqual(context["history"][1]["output"]["rows"], [[167]])
+        self.assertEqual(context["conversation"], [])
+
+        next_request = request_api.call_args_list[3].args[0]
+        next_context = json.loads(json.loads(next_request.data)["contents"][0]["parts"][0]["text"])
+        self.assertEqual(next_context["question"], follow_up)
+        self.assertEqual(next_context["history"], [])
+        self.assertEqual(next_context["conversation"], [{
+            "question": QUESTION, "answer": result.text, "status": "ok", "sql": [sql],
+        }])
+        self.assertEqual(follow_up_result.table.rows, [[500]])
 
     def test_http_error_is_reported_by_harness(self):
         error = HTTPError(API_URL, 429, "quota", None, BytesIO())

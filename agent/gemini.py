@@ -8,16 +8,17 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from .contracts import FinalAnswer, ModelError, ToolCall, ToolMessage, ToolSpec
+from .contracts import ConversationTurn, FinalAnswer, ModelError, ToolCall, ToolMessage, ToolSpec
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 SETTINGS = {"GEMINI_API_KEY", "API_KEY_2", "GEMINI_MODEL"}
 INSTRUCTIONS = (
-    "Ты аналитик учебной базы SQLite. Опирайся на результаты инструментов из истории. "
-    "Для вопроса о данных сначала вызови get_data_dictionary. "
-    "Если нужен расчёт, после получения словаря передай один SQL-запрос чтения в query_data. "
+    "Ты аналитик учебной базы SQLite. Используй conversation для понимания ссылок на предыдущие "
+    "вопросы и ответы. В history находятся результаты инструментов для текущего вопроса. "
+    "Для нового расчёта сначала вызови get_data_dictionary, затем передай один SQL-запрос чтения "
+    "в query_data. При уточнении сохрани относящиеся к вопросу условия предыдущего расчёта. "
     "После успешного расчёта ответь кратко на языке вопроса, используя значения из таблицы результата. "
     "Если результат обрезан, учти это в ответе. При ошибке исправь вызов или объясни причину. "
     "На каждом шаге верни один вызов инструмента или финальный текст."
@@ -42,9 +43,30 @@ class GeminiAdapter:
         return cls(api_key, model)
 
     def respond(
-        self, question: str, history: Sequence[ToolMessage], tools: Sequence[ToolSpec]
+        self,
+        question: str,
+        history: Sequence[ToolMessage],
+        tools: Sequence[ToolSpec],
+        *,
+        conversation: Sequence[ConversationTurn] = (),
     ) -> ToolCall | FinalAnswer:
-        context = {"question": question, "history": [asdict(message) for message in history]}
+        context = {
+            "question": question,
+            "history": [asdict(message) for message in history],
+            "conversation": [
+                {
+                    "question": turn.question,
+                    "answer": turn.result.text,
+                    "status": turn.result.status,
+                    "sql": [
+                        entry.call.arguments["sql"]
+                        for entry in turn.result.trace
+                        if entry.call.name == "query_data" and entry.error is None
+                    ],
+                }
+                for turn in conversation
+            ],
+        }
         payload = {
             "systemInstruction": {"parts": [{"text": INSTRUCTIONS}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps(context, ensure_ascii=False)}]}],

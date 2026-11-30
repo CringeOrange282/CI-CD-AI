@@ -5,7 +5,9 @@ from dataclasses import asdict
 
 from data_module.query import QueryResult
 
-from .contracts import FinalAnswer, ModelAdapter, ModelError, ToolCall, ToolError, ToolMessage, ToolSpec
+from .contracts import (
+    ConversationTurn, FinalAnswer, ModelAdapter, ModelError, ToolCall, ToolError, ToolMessage, ToolSpec,
+)
 from .data_tools import build_data_tools
 from .gemini import GeminiAdapter
 from .harness import Agent
@@ -16,7 +18,12 @@ QUESTION = "Сколько рублёвых позиций в наборе?"
 
 class DemoModel:
     def respond(
-        self, question: str, history: Sequence[ToolMessage], tools: Sequence[ToolSpec]
+        self,
+        question: str,
+        history: Sequence[ToolMessage],
+        tools: Sequence[ToolSpec],
+        *,
+        conversation: Sequence[ConversationTurn] = (),
     ) -> ToolCall | FinalAnswer:
         if question != QUESTION:
             return FinalAnswer("Заглушка обрабатывает демонстрационный вопрос о рублёвых позициях.")

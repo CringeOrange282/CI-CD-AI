@@ -48,12 +48,6 @@ class ModelError(Exception):
     """Ошибка адаптера с сообщением для результата агента."""
 
 
-class ModelAdapter(Protocol):
-    def respond(
-        self, question: str, history: Sequence[ToolMessage], tools: Sequence[ToolSpec]
-    ) -> ToolCall | FinalAnswer: ...
-
-
 @dataclass(frozen=True)
 class ToolTrace:
     call: ToolCall
@@ -68,3 +62,20 @@ class AgentResult:
     table: QueryResult | None
     trace: tuple[ToolTrace, ...]
     error: ToolError | None = None
+
+
+@dataclass(frozen=True)
+class ConversationTurn:
+    question: str
+    result: AgentResult
+
+
+class ModelAdapter(Protocol):
+    def respond(
+        self,
+        question: str,
+        history: Sequence[ToolMessage],
+        tools: Sequence[ToolSpec],
+        *,
+        conversation: Sequence[ConversationTurn] = (),
+    ) -> ToolCall | FinalAnswer: ...

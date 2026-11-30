@@ -1,13 +1,13 @@
 from pathlib import Path
 
 from data_module import dictionary
-from data_module.path import DICTIONARY_PATH
+from data_module.paths import DICTIONARY_PATH
 from data_module.query import DEFAULT_DB, QueryError, QueryResult, run_sql
 
 from .contracts import Tool, ToolError, ToolSpec
 
 
-DEFAULT_DICTIONARY_PATH = Path(dictionary.__file__).resolve().with_name(DICTIONARY_PATH)
+DEFAULT_DICTIONARY_PATH = Path(DICTIONARY_PATH)
 
 
 def build_data_tools(
