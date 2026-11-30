@@ -221,3 +221,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Local conversations, datasets and agent metrics
+.agent_runtime/
