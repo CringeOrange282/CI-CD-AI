@@ -1,4 +1,7 @@
 import sqlite3
+from contextlib import closing
+from pathlib import Path
+
 import pandas as pd
 
 if __package__:
@@ -13,9 +16,10 @@ else:
 
 def profile_data(db_path: str = DB_PATH, table_name: str = "loans") -> dict:
     """Анализирует данные и возвращает профиль."""
-    conn = sqlite3.connect(db_path)
-    df = pd.read_sql_query(f"SELECT * FROM {table_name}", conn)
-    conn.close()
+    uri = Path(db_path).resolve().as_uri()
+    identifier = '"' + table_name.replace('"', '""') + '"'
+    with closing(sqlite3.connect(f"{uri}?mode=ro", uri=True)) as conn:
+        df = pd.read_sql_query(f"SELECT * FROM {identifier}", conn)
 
     profile = {
         "table_name": table_name,
@@ -29,12 +33,12 @@ def profile_data(db_path: str = DB_PATH, table_name: str = "loans") -> dict:
             "dtype": str(df[col].dtype),
             "non_null_count": int(df[col].notna().sum()),
             "null_count": int(df[col].isna().sum()),
-            "null_pct": round(df[col].isna().mean() * 100, 2),
+            "null_pct": round(int(df[col].isna().sum()) / len(df) * 100, 2) if len(df) else 0,
             "unique_count": int(df[col].nunique()),
         }
 
         # Статистика для числовых колонок
-        if pd.api.types.is_numeric_dtype(df[col]):
+        if pd.api.types.is_numeric_dtype(df[col]) and col_info["non_null_count"]:
             col_info.update(
                 {
                     "min": float(df[col].min()),

@@ -1,5 +1,7 @@
+import os
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import Mock, patch
 
 from streamlit.testing.v1 import AppTest
@@ -25,7 +27,8 @@ class AgentUITests(unittest.TestCase):
             FinalAnswer("167 рублёвых позиций."),
         ]
 
-        with patch.object(GeminiAdapter, "from_env", return_value=model) as create_model:
+        with TemporaryDirectory() as directory, patch.dict(os.environ, {"AGENT_RUNTIME_DIR": directory}), \
+             patch.object(GeminiAdapter, "from_env", return_value=model) as create_model:
             app = AppTest.from_file(APP_PATH).run(timeout=20)
             for question in (first_question, follow_up):
                 app.chat_input[0].set_value(question).run(timeout=20)
@@ -33,6 +36,27 @@ class AgentUITests(unittest.TestCase):
             app.run(timeout=20)
             create_model.assert_called_once()
             other_app = AppTest.from_file(APP_PATH).run(timeout=20)
+            restored = AppTest.from_file(APP_PATH)
+            restored.query_params.update(app.query_params)
+            restored.run(timeout=20)
+            self.assertFalse(restored.exception)
+            self.assertEqual(len(restored.chat_message), 4)
+
+            pin = next(button for button in app.button if button.label == "Закрепить на дашборде")
+            pin.click().run(timeout=20)
+            app.sidebar.radio[0].set_value("Дашборд").run(timeout=20)
+            self.assertFalse(app.exception)
+            self.assertEqual(len(app.get("plotly_chart")), 4)
+            app.selectbox[0].set_value("Q1").run(timeout=20)
+            self.assertFalse(app.exception)
+            self.assertEqual(app.metric[0].value, "112")
+            app.sidebar.radio[0].set_value("Журнал").run(timeout=20)
+            self.assertFalse(app.exception)
+            self.assertEqual(app.metric[0].value, "2")
+            app.sidebar.radio[0].set_value("Данные").run(timeout=20)
+            self.assertFalse(app.exception)
+            self.assertEqual(app.metric[0].value, "500")
+            app.sidebar.radio[0].set_value("Чат").run(timeout=20)
 
         self.assertFalse(app.exception)
         self.assertEqual(len(app.chat_message), 4)

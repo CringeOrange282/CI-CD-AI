@@ -11,6 +11,8 @@ from .contracts import (
 from .data_tools import build_data_tools
 from .gemini import GeminiAdapter
 from .harness import Agent
+from .observability import EventLog
+from .workspace import runtime_dir
 
 
 QUESTION = "Сколько рублёвых позиций в наборе?"
@@ -57,7 +59,7 @@ def main() -> int:
         except ModelError as error:
             parser.exit(2, f"{error}\n")
 
-    result = Agent(model, build_data_tools()).run(args.question)
+    result = Agent(model, build_data_tools(), event_log=EventLog(runtime_dir() / "events.jsonl")).run(args.question)
     print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
     return int(result.status == "error")
 

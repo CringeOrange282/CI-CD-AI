@@ -5,3 +5,4 @@ openpyxl>=3.1.5,<4
 # Интерфейс и графики
 streamlit>=1.50,<2
 plotly>=6,<7
+matplotlib>=3.8,<4

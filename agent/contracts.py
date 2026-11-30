@@ -16,10 +16,29 @@ class ToolSpec:
 class ToolCall:
     name: str
     arguments: dict[str, object]
+    purpose: str = ""
+
+
+@dataclass(frozen=True)
+class ReportSpec:
+    title: str = ""
+    period: str = ""
+    filters: str = ""
+    unit: str = ""
+    formula: str = ""
+    chart: Literal["auto", "bar", "line", "scatter", "table"] = "auto"
+    x: str = ""
+    y: str = ""
 
 
 @dataclass(frozen=True)
 class FinalAnswer:
+    text: str
+    report: ReportSpec | None = None
+
+
+@dataclass(frozen=True)
+class Clarification:
     text: str
 
 
@@ -53,15 +72,45 @@ class ToolTrace:
     call: ToolCall
     duration_ms: float
     error: ToolError | None
+    rows: int | None = None
+
+
+@dataclass(frozen=True)
+class ModelUsage:
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+ModelAction = ToolCall | FinalAnswer | Clarification
+
+
+@dataclass(frozen=True)
+class ModelReply:
+    action: ModelAction
+    usage: ModelUsage
+
+
+@dataclass(frozen=True)
+class ModelTrace:
+    duration_ms: float
+    usage: ModelUsage = ModelUsage()
+    error: str | None = None
 
 
 @dataclass(frozen=True)
 class AgentResult:
-    status: Literal["ok", "error"]
+    status: Literal["ok", "error", "clarification"]
     text: str
     table: QueryResult | None
     trace: tuple[ToolTrace, ...]
     error: ToolError | None = None
+    report: ReportSpec | None = None
+    model_trace: tuple[ModelTrace, ...] = ()
+    duration_ms: float = 0.0
+    request_id: str = ""
+    source: str = ""
+    dataset_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -78,4 +127,4 @@ class ModelAdapter(Protocol):
         tools: Sequence[ToolSpec],
         *,
         conversation: Sequence[ConversationTurn] = (),
-    ) -> ToolCall | FinalAnswer: ...
+    ) -> ModelAction | ModelReply: ...

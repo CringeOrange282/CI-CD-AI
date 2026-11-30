@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 import pandas as pd
 from pathlib import Path
 
@@ -26,14 +27,19 @@ def load_file_to_db(
         return {"success": False, "error": "Поддерживаются только .xlsx и .csv"}
 
     # Базовая очистка
-    df.columns = [c.strip().lower() for c in df.columns]
+    return load_frame_to_db(df, db_path, table_name)
+
+
+def load_frame_to_db(df: pd.DataFrame, db_path: str | Path = DB_PATH, table_name: str = "loans") -> dict:
+    df = df.copy()
+    df.columns = [str(c).strip().lower() for c in df.columns]
+    if not df.columns.is_unique or any(not col for col in df.columns):
+        return {"success": False, "error": "Названия столбцов должны быть непустыми и уникальными."}
     df = df.dropna(how="all")  # удаляем полностью пустые строки
 
     # Загрузка в БД
-    conn = sqlite3.connect(db_path)
-    df.to_sql(table_name, conn, if_exists="replace", index=False)
-    conn.commit()
-    conn.close()
+    with closing(sqlite3.connect(db_path)) as conn:
+        df.to_sql(table_name, conn, if_exists="replace", index=False)
 
     return {
         "success": True,

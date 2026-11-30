@@ -1,5 +1,6 @@
 import math
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,7 @@ DEFAULT_DB = Path(DB_PATH)
 MAX_ROWS = 100
 QUERY_TIMEOUT_SECONDS = 1.0
 READ_FUNCTIONS = {
-    "abs", "avg", "coalesce", "count", "date", "ifnull", "length", "lower",
+    "abs", "avg", "coalesce", "count", "date", "ifnull", "length", "like", "lower",
     "max", "min", "nullif", "round", "strftime", "substr", "sum", "total", "upper",
 }
 
@@ -33,7 +34,7 @@ class QueryError(Exception):
         self.code = code
 
 
-def run_sql(sql: str, db_path: str | Path = DEFAULT_DB) -> QueryResult:
+def run_sql(sql: str, db_path: str | Path = DEFAULT_DB, *, parameters: Sequence[SqlValue] = ()) -> QueryResult:
     """Выполняет один запрос чтения к разрешённой таблице SQLite."""
     uri = Path(db_path).resolve().as_uri()
     try:
@@ -63,7 +64,7 @@ def run_sql(sql: str, db_path: str | Path = DEFAULT_DB) -> QueryResult:
         with closing(connection):
             connection.set_authorizer(authorize)
             connection.set_progress_handler(lambda: int(monotonic() >= deadline), 1_000)
-            cursor = connection.execute(sql)
+            cursor = connection.execute(sql, parameters)
             if cursor.description is None or not read_table:
                 raise QueryError("sql_denied", "Запрос должен читать разрешённую таблицу.")
             columns = [column[0] for column in cursor.description]

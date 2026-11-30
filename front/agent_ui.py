@@ -1,10 +1,15 @@
-import pandas as pd
-import plotly.express as px
+import sqlite3
+
 import streamlit as st
-from plotly.graph_objects import Figure
 
 from agent import Agent
-from agent.contracts import AgentResult
+from agent.contracts import AgentResult, ConversationTurn
+from agent.workspace import Workspace
+from data_module.catalog import Dataset
+
+from .dashboard import render_dashboard, render_report
+from .operations import render_data, render_observability
+from .reporting import make_report
 
 
 class AgentUI:
@@ -12,53 +17,76 @@ class AgentUI:
 
     def __init__(
         self,
-        harness: Agent,
-        title: str = "🤖 Дата-агент для анализа банковских данных",
+        harness: Agent | None,
+        workspace: Workspace,
+        dataset: Dataset,
+        history: tuple[ConversationTurn, ...],
+        model_error: str,
     ):
         self.harness = harness
-        self.title = title
+        self.workspace = workspace
+        self.dataset = dataset
+        self.history = history
+        self.model_error = model_error
 
     def run(self) -> None:
         """Главная точка входа. Вызывается из main.py."""
-        st.set_page_config(page_title="Data Agent MVP", layout="wide")
-        st.title(self.title)
-
-        self._render_history()
-        self._handle_user_input()
+        st.title("Дата-агент")
+        if st.sidebar.button("Новый чат"):
+            del st.query_params["chat"]
+            st.rerun()
+        section = st.sidebar.radio("Раздел", ("Чат", "Дашборд", "Данные", "Журнал"))
+        st.sidebar.caption(self.dataset.source)
+        if section == "Дашборд":
+            render_dashboard(self.dataset, self.workspace, self.history)
+        elif section == "Данные":
+            render_data(self.dataset, self.workspace)
+        elif section == "Журнал":
+            render_observability(self.history)
+        else:
+            self._render_history()
+            self._handle_user_input()
 
     def _render_history(self) -> None:
-        for index, turn in enumerate(self.harness.history):
+        for turn in self.history:
             with st.chat_message("user"):
                 st.markdown(turn.question)
             with st.chat_message("assistant"):
-                self._render_result(turn.result, index)
+                self._render_result(turn.result, turn.question)
 
-    def _render_result(self, result: AgentResult, index: int) -> None:
+    def _render_result(self, result: AgentResult, question: str) -> None:
         if result.status == "error":
             st.error(result.text)
         else:
             st.markdown(result.text)
 
         if result.table is not None:
-            df = pd.DataFrame(result.table.rows, columns=result.table.columns)
-            st.dataframe(df, width="stretch")
-            if result.table.truncated:
-                st.caption(f"Показаны первые {len(df)} строк.")
-            figure = self._auto_figure(df)
-            if figure is not None:
-                st.plotly_chart(figure, width="stretch", key=f"message-chart-{index}")
+            report = make_report(result.table, result.report, title=question, source=result.source)
+            render_report(report, key=f"message-chart-{result.request_id}")
+            if st.button("Закрепить на дашборде", key=f"pin-{result.request_id}"):
+                self.workspace.pin(result.request_id)
+                st.success("Отчёт закреплён.")
 
-        if result.trace:
-            with st.expander("🔍 Трассировка"):
+        if result.trace or result.model_trace:
+            with st.expander("План и трассировка"):
+                model_ms = sum(step.duration_ms for step in result.model_trace)
+                st.caption(f"Запрос {result.request_id} · {result.duration_ms:.0f} мс · LLM {model_ms:.0f} мс")
                 for entry in result.trace:
                     st.write(f"{entry.call.name} · {entry.duration_ms:.1f} мс")
-                    sql = entry.call.arguments.get("sql")
+                    if entry.call.purpose:
+                        st.caption(entry.call.purpose)
+                    sql = entry.call.arguments.get("sql") if isinstance(entry.call.arguments, dict) else None
                     if isinstance(sql, str):
                         st.code(sql, language="sql")
+                    if entry.rows is not None:
+                        st.caption(f"Строк результата · {entry.rows}")
                     if entry.error is not None:
                         st.caption(entry.error.message)
 
     def _handle_user_input(self) -> None:
+        if self.harness is None:
+            st.info(self.model_error)
+            return
         question = st.chat_input("Задайте вопрос по данным...")
         if not question:
             return
@@ -68,24 +96,8 @@ class AgentUI:
         with st.chat_message("assistant"):
             with st.spinner("Думаю..."):
                 result = self.harness.run(question)
-            self._render_result(result, len(self.harness.history) - 1)
-
-    @staticmethod
-    def _auto_figure(df: pd.DataFrame) -> Figure | None:
-        """Автоматически выбирает тип графика по структуре DataFrame."""
-        if len(df) < 2 or len(df.columns) < 2:
-            return None
-
-        numeric_cols = df.select_dtypes(include="number").columns.tolist()
-        if not numeric_cols:
-            return None
-
-        x_col = df.columns[0]
-        y_col = numeric_cols[0]
-
-        # Если первая колонка похожа на дату — линейный график
-        if "date" in x_col.lower() or "period" in x_col.lower():
-            return px.line(df, x=x_col, y=y_col, title=f"{y_col} по {x_col}")
-
-        # Иначе — столбчатая диаграмма
-        return px.bar(df, x=x_col, y=y_col, title=f"{y_col} по {x_col}")
+            try:
+                self.workspace.append(self.harness.history[-1])
+            except (OSError, sqlite3.Error):
+                st.warning("Ответ рассчитан. Сохранить его в историю чата не удалось.")
+            self._render_result(result, question)

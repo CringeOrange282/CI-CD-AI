@@ -13,9 +13,10 @@ from agent.data_tools import build_data_tools
 from agent.gemini import API_URL, GeminiAdapter
 
 
-def api_response(action):
+def api_response(action, usage=None):
     parts = [{"thought": True, "text": "Рассуждение модели"}, {"text": json.dumps(action)}]
-    return BytesIO(json.dumps({"candidates": [{"content": {"parts": parts}}]}).encode())
+    return BytesIO(json.dumps({"candidates": [{"content": {"parts": parts}}],
+                               "usageMetadata": usage or {}}).encode())
 
 
 class GeminiTests(unittest.TestCase):
@@ -25,7 +26,8 @@ class GeminiTests(unittest.TestCase):
         responses = [
             api_response({"name": "get_data_dictionary", "arguments": {}}),
             api_response({"name": "query_data", "arguments": {"sql": sql}}),
-            api_response({"text": "В наборе 167 рублёвых позиций."}),
+            api_response({"text": "В наборе 167 рублёвых позиций.", "report": {"title": "Рублёвые позиции"}},
+                         {"promptTokenCount": 80, "candidatesTokenCount": 20, "totalTokenCount": 106}),
             api_response({"name": "query_data", "arguments": {"sql": "SELECT COUNT(*) FROM loans"}}),
             api_response({"text": "Всего 500 позиций."}),
         ]
@@ -36,14 +38,16 @@ class GeminiTests(unittest.TestCase):
 
         self.assertEqual(result.status, "ok")
         self.assertEqual(result.table.rows, [[167]])
+        self.assertEqual(result.report.title, "Рублёвые позиции")
+        self.assertEqual(result.model_trace[-1].usage.total_tokens, 106)
         self.assertEqual([entry.call.name for entry in result.trace], ["get_data_dictionary", "query_data"])
         first_request = request_api.call_args_list[0].args[0]
         first_body = json.loads(first_request.data)
         self.assertEqual(first_request.get_header("X-goog-api-key"), "test-key")
         self.assertNotIn(b"test-key", first_request.data)
         actions = first_body["generationConfig"]["responseJsonSchema"]["anyOf"]
-        tool_names = [action["properties"]["name"]["enum"][0] for action in actions[1:]]
-        self.assertEqual(tool_names, ["get_data_dictionary", "query_data"])
+        tool_names = [action["properties"]["name"]["enum"][0] for action in actions if "name" in action["properties"]]
+        self.assertEqual(tool_names, ["get_data_dictionary", "query_data", "get_data_profile"])
         final_request = request_api.call_args_list[2].args[0]
         context = json.loads(json.loads(final_request.data)["contents"][0]["parts"][0]["text"])
         self.assertEqual(context["question"], QUESTION)
@@ -68,6 +72,12 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual(result.status, "error")
         self.assertEqual(result.error.code, "model_error")
         self.assertIn("429", result.text)
+
+    def test_clarification_does_not_run_sql(self):
+        with patch("agent.gemini.urlopen", return_value=api_response({"clarification": "Какую метрику сравнить?"})):
+            result = Agent(GeminiAdapter("test-key"), build_data_tools()).run("Покажи динамику")
+        self.assertEqual(result.status, "clarification")
+        self.assertEqual(result.trace, ())
 
     def test_adapter_loads_colleague_key_name_from_dotenv(self):
         with TemporaryDirectory() as directory, patch.dict(os.environ, {}, clear=True):

@@ -8,7 +8,10 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from .contracts import ConversationTurn, FinalAnswer, ModelError, ToolCall, ToolMessage, ToolSpec
+from .contracts import (
+    Clarification, ConversationTurn, FinalAnswer, ModelAction, ModelError, ModelReply,
+    ModelUsage, ReportSpec, ToolCall, ToolMessage, ToolSpec,
+)
 
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
@@ -20,8 +23,14 @@ INSTRUCTIONS = (
     "Для нового расчёта сначала вызови get_data_dictionary, затем передай один SQL-запрос чтения "
     "в query_data. При уточнении сохрани относящиеся к вопросу условия предыдущего расчёта. "
     "После успешного расчёта ответь кратко на языке вопроса, используя значения из таблицы результата. "
-    "Если результат обрезан, учти это в ответе. При ошибке исправь вызов или объясни причину. "
-    "На каждом шаге верни один вызов инструмента или финальный текст."
+    "Перед расчётом задай короткий уточняющий вопрос через clarification, если метрика, период "
+    "или разрез существенно неоднозначны. При дефекте данных попроси исправить источник. "
+    "Считай числа через SQL. Указывай неподтверждённые объяснения как гипотезы. "
+    "Сравнивай денежные суммы в одной валюте или группируй по валюте. Если результат обрезан, "
+    "учти это в ответе. Для таблицы добавь report с заголовком, фактическим периодом и фильтрами, "
+    "единицей, формулой и подходящим chart. Для x и y используй точные имена колонок из SQL. "
+    "Для вызова инструмента укажи purpose — короткую цель действия. "
+    "На каждом шаге верни один вызов инструмента, уточнение или финальный ответ."
 )
 
 
@@ -49,7 +58,7 @@ class GeminiAdapter:
         tools: Sequence[ToolSpec],
         *,
         conversation: Sequence[ConversationTurn] = (),
-    ) -> ToolCall | FinalAnswer:
+    ) -> ModelReply:
         context = {
             "question": question,
             "history": [asdict(message) for message in history],
@@ -93,13 +102,27 @@ class GeminiAdapter:
         except ValueError as error:
             raise ModelError("Gemini API вернул некорректный JSON.") from error
 
-        return _read_action(result)
+        action = _read_action(result)
+        metadata = result.get("usageMetadata") or {}
+        return ModelReply(action, ModelUsage(
+            input_tokens=metadata.get("promptTokenCount"), output_tokens=metadata.get("candidatesTokenCount"),
+            total_tokens=metadata.get("totalTokenCount"),
+        ))
 
 
 def _action_schema(tools: Sequence[ToolSpec]) -> dict:
+    report_schema = {
+        "type": "object",
+        "properties": {
+            **{key: {"type": "string"} for key in ("title", "period", "filters", "unit", "formula", "x", "y")},
+            "chart": {"type": "string", "enum": ["auto", "bar", "line", "scatter", "table"]},
+        },
+        "additionalProperties": False,
+    }
     actions = [{
         "type": "object",
-        "properties": {"text": {"type": "string", "description": "Финальный ответ пользователю."}},
+        "properties": {"text": {"type": "string", "description": "Финальный ответ пользователю."},
+                       "report": report_schema},
         "required": ["text"],
         "additionalProperties": False,
     }]
@@ -112,6 +135,7 @@ def _action_schema(tools: Sequence[ToolSpec]) -> dict:
             "type": "object",
             "properties": {
                 "name": {"type": "string", "enum": [tool.name], "description": tool.description},
+                "purpose": {"type": "string", "description": "Цель вызова инструмента."},
                 "arguments": {
                     "type": "object",
                     "properties": parameters,
@@ -122,10 +146,12 @@ def _action_schema(tools: Sequence[ToolSpec]) -> dict:
             "required": ["name", "arguments"],
             "additionalProperties": False,
         })
+    actions.append({"type": "object", "properties": {"clarification": {"type": "string"}},
+                    "required": ["clarification"], "additionalProperties": False})
     return {"anyOf": actions}
 
 
-def _read_action(result: dict) -> ToolCall | FinalAnswer:
+def _read_action(result: dict) -> ModelAction:
     try:
         parts = result["candidates"][0]["content"]["parts"]
         text = "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
@@ -134,13 +160,26 @@ def _read_action(result: dict) -> ToolCall | FinalAnswer:
         raise ModelError("Gemini вернул неполный ответ или неверный JSON действия.") from error
 
     if isinstance(action, dict):
-        if action.keys() == {"name", "arguments"} and (
+        if action.keys() in ({"name", "arguments"}, {"name", "arguments", "purpose"}) and (
             isinstance(action["name"], str) and isinstance(action["arguments"], dict)
+            and isinstance(action.get("purpose", ""), str)
         ):
-            return ToolCall(action["name"], action["arguments"])
-        if action.keys() == {"text"} and isinstance(action["text"], str) and action["text"].strip():
-            return FinalAnswer(action["text"])
+            return ToolCall(action["name"], action["arguments"], action.get("purpose", ""))
+        if action.keys() in ({"text"}, {"text", "report"}) and _has_text(action["text"]):
+            report = action.get("report")
+            if report is None:
+                return FinalAnswer(action["text"])
+            if (isinstance(report, dict) and report.keys() <= ReportSpec.__dataclass_fields__.keys()
+                and all(isinstance(value, str) for value in report.values())
+                and report.get("chart", "auto") in {"auto", "bar", "line", "scatter", "table"}):
+                return FinalAnswer(action["text"], ReportSpec(**report))
+        if action.keys() == {"clarification"} and _has_text(action["clarification"]):
+            return Clarification(action["clarification"])
     raise ModelError("Gemini вернул действие с неверными полями.")
+
+
+def _has_text(value: object) -> bool:
+    return isinstance(value, str) and bool(value.strip())
 
 
 def _read_dotenv(path: Path) -> dict[str, str]:
