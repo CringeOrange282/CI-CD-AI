@@ -13,9 +13,11 @@ class ScriptedModel:
     def __init__(self, *actions):
         self.actions = iter(actions)
         self.history = ()
+        self.conversation = ()
 
-    def respond(self, question, history, tools):
+    def respond(self, question, history, tools, *, conversation=()):
         self.history = history
+        self.conversation = conversation
         return next(self.actions)
 
 
@@ -32,6 +34,21 @@ class AgentTests(unittest.TestCase):
             [entry.call.name for entry in result.trace], ["get_data_dictionary", "query_data"]
         )
         self.assertTrue(all(entry.error is None for entry in result.trace))
+
+    def test_next_question_receives_previous_turn(self):
+        model = ScriptedModel(FinalAnswer("167 рублёвых позиций."), FinalAnswer("500 позиций всего."))
+        agent = Agent(model, build_data_tools())
+
+        first = agent.run(QUESTION)
+        self.assertEqual(model.conversation, ())
+        previous = agent.history
+        follow_up = "А во всех валютах?"
+        second = agent.run(follow_up)
+
+        self.assertEqual(model.conversation, previous)
+        self.assertEqual(model.history, ())
+        self.assertEqual([turn.question for turn in agent.history], [QUESTION, follow_up])
+        self.assertEqual([turn.result for turn in agent.history], [first, second])
 
     def test_invalid_calls_return_errors_to_the_model(self):
         for call, code in (
@@ -64,10 +81,12 @@ class AgentTests(unittest.TestCase):
 
     def test_step_limit_stops_the_run(self):
         model = ScriptedModel(ToolCall("get_data_dictionary", {}), FinalAnswer("Готово"))
-        result = Agent(model, build_data_tools(), max_steps=1).run(QUESTION)
+        agent = Agent(model, build_data_tools(), max_steps=1)
+        result = agent.run(QUESTION)
 
         self.assertEqual(result.error.code, "step_limit")
         self.assertEqual(len(result.trace), 1)
+        self.assertEqual(agent.history[0].result, result)
 
     def test_missing_dictionary_does_not_create_a_file(self):
         with TemporaryDirectory() as directory:

@@ -5,10 +5,14 @@ from dataclasses import asdict
 
 from data_module.query import QueryResult
 
-from .contracts import FinalAnswer, ModelAdapter, ModelError, ToolCall, ToolError, ToolMessage, ToolSpec
+from .contracts import (
+    ConversationTurn, FinalAnswer, ModelAdapter, ModelError, ToolCall, ToolError, ToolMessage, ToolSpec,
+)
 from .data_tools import build_data_tools
 from .gemini import GeminiAdapter
 from .harness import Agent
+from .observability import EventLog
+from .workspace import runtime_dir
 
 
 QUESTION = "Сколько рублёвых позиций в наборе?"
@@ -16,7 +20,12 @@ QUESTION = "Сколько рублёвых позиций в наборе?"
 
 class DemoModel:
     def respond(
-        self, question: str, history: Sequence[ToolMessage], tools: Sequence[ToolSpec]
+        self,
+        question: str,
+        history: Sequence[ToolMessage],
+        tools: Sequence[ToolSpec],
+        *,
+        conversation: Sequence[ConversationTurn] = (),
     ) -> ToolCall | FinalAnswer:
         if question != QUESTION:
             return FinalAnswer("Заглушка обрабатывает демонстрационный вопрос о рублёвых позициях.")
@@ -50,7 +59,7 @@ def main() -> int:
         except ModelError as error:
             parser.exit(2, f"{error}\n")
 
-    result = Agent(model, build_data_tools()).run(args.question)
+    result = Agent(model, build_data_tools(), event_log=EventLog(runtime_dir() / "events.jsonl")).run(args.question)
     print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
     return int(result.status == "error")
 

@@ -6,17 +6,18 @@ from typing import List, Optional
 import random
 from datetime import datetime, timedelta
 
-from data_loader import load_file_to_db
-from profiler import profile_data, format_profile_report
-from validator import validate_data
-from dictionary import (
-    DEFAULT_DICTIONARY,
-    save_dictionary,
-    load_dictionary,
-    dictionary_to_prompt,
-)
-
-from data_module.paths import DB_PATH, ETALON_PATH
+if __package__:
+    from .data_loader import load_file_to_db
+    from .dictionary import DEFAULT_DICTIONARY, dictionary_to_prompt, load_dictionary, save_dictionary
+    from .paths import DB_PATH, ETALON_PATH
+    from .profiler import format_profile_report, profile_data
+    from .validator import validate_data
+else:
+    from data_loader import load_file_to_db
+    from dictionary import DEFAULT_DICTIONARY, dictionary_to_prompt, load_dictionary, save_dictionary
+    from paths import DB_PATH, ETALON_PATH
+    from profiler import format_profile_report, profile_data
+    from validator import validate_data
 
 # ============================================
 # 1. ГЕНЕРАЦИЯ СИНТЕТИЧЕСКИХ ДАННЫХ
